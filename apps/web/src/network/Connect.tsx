@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Preferences } from '../settings/store';
+import { unlockAudio } from '../game/audio';
 export function Connect({
   prefs,
   onPrefs,
@@ -22,6 +23,7 @@ export function Connect({
     [busy, setBusy] = useState(false),
     [localError, setLocalError] = useState('');
   const run = async (create: boolean) => {
+    void unlockAudio();
     setBusy(true);
     setLocalError('');
     try {

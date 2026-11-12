@@ -4,7 +4,7 @@ import { Controller } from '../input/controller';
 import { useLocalGame, type SoloMode } from '../game/useLocalGame';
 import { GameView, formatTime } from '../components/GameView';
 import { loadPreferences, bests, savePreferences } from '../settings/store';
-import { unlockAudio } from '../game/audio';
+import { unlockAudio, attachAudioUnlock, setAudioVolume } from '../game/audio';
 import { Settings } from '../settings/Settings';
 import { useOnline } from '../network/useOnline';
 import { Connect } from '../network/Connect';
@@ -18,6 +18,8 @@ export function App() {
   controller.prefs = prefs;
   controller.blocked = settings;
   useEffect(() => controller.attach(), [controller]);
+  useEffect(attachAudioUnlock, []);
+  useEffect(() => setAudioVolume(prefs.volume), [prefs.volume]);
   useEffect(() => {
     savePreferences(prefs);
   }, [prefs]);

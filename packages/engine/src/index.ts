@@ -74,7 +74,15 @@ export interface LockEvent {
   cancelled: number;
   inserted: number;
 }
-export type GameEvent = LockEvent | { type: 'topout' } | { type: 'hold' } | { type: 'rotate' };
+export type GameEvent =
+  | LockEvent
+  | { type: 'topout' }
+  | { type: 'hold' }
+  | { type: 'rotate'; spin?: Spin }
+  | { type: 'move' }
+  | { type: 'softDrop' }
+  | { type: 'hardDrop' }
+  | { type: 'touch' };
 export function cells(active: Active) {
   return SHAPES[active.kind][active.rotation].map(([x, y]) => [active.x + x, active.y + y] as const);
 }
@@ -359,8 +367,12 @@ export function step(
   let manipulated = false;
   if (input.cw || input.ccw) {
     manipulated = rotate(s, input.cw ? 1 : -1, r);
-    if (manipulated) events.push({ type: 'rotate' });
+    if (manipulated) {
+      const spin = detectSpin(s, r);
+      events.push({ type: 'rotate', ...(spin !== 'none' ? { spin } : {}) });
+    }
   }
+  const beforeMoveX = s.active!.x;
   const h = s.horizontal;
   let direction =
     input.left && input.right
@@ -407,6 +419,7 @@ export function step(
     }
   }
   h.direction = direction;
+  if (s.active!.x !== beforeMoveX) events.push({ type: 'move' });
   h.left = !!input.left;
   h.right = !!input.right;
   if (wasGrounded && manipulated && s.resets < r.lockResetLimit) {
@@ -414,6 +427,7 @@ export function step(
     s.resets++;
   }
   if (input.hard) {
+    events.push({ type: 'hardDrop' });
     const landing = ghost(s, r)!;
     const distance = landing.y - s.active!.y;
     if (distance > 0) s.lastRotation = null;
@@ -422,6 +436,7 @@ export function step(
     lock(s, r, events);
     return { state: s, events };
   }
+  const beforeFallY = s.active!.y;
   s.gravity += input.soft ? r.softDropFactor : 1;
   while (s.gravity >= r.gravityTicks) {
     s.gravity -= r.gravityTicks;
@@ -432,7 +447,9 @@ export function step(
       s.stats.score++;
     }
   }
+  if (input.soft && s.active!.y > beforeFallY) events.push({ type: 'softDrop' });
   if (!fits(s, { ...s.active!, y: s.active!.y + 1 }, r)) {
+    if (!wasGrounded) events.push({ type: 'touch' });
     s.grounded++;
     if (s.grounded >= r.lockDelayTicks) lock(s, r, events);
   } else s.grounded = 0;

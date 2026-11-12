@@ -1,9 +1,13 @@
-import { step, type GameState, type Input } from '../../../../packages/engine/src/index';
+import { step, type GameState, type GameEvent, type Input } from '../../../../packages/engine/src/index';
 import type { MatchFrame, InputFrame } from '../../../../packages/protocol/src/index';
 
 // Keep the prediction inside the server's allowed future-input window, even
 // after a suspended tab or a clock correction. Input delay is included in this.
 export const MAX_PREDICTION_TICKS = 24;
+export interface PredictedEffects {
+  tick: number;
+  events: GameEvent[];
+}
 
 export class Prediction {
   inputs: InputFrame[] = [];
@@ -13,6 +17,9 @@ export class Prediction {
   state: GameState | null = null;
   private koTick: number | null = null;
   private predictedDead = false;
+  private effectTick = -1;
+  private emittedInputs = new Map<number, Set<GameEvent['type']>>();
+  private emittedLocks = new Set<number>();
 
   get alive() {
     return !!this.frame?.self?.alive && this.koTick === null;
@@ -30,7 +37,11 @@ export class Prediction {
       this.clear();
       this.nextSeq = (frame.receivedSeq ?? frame.ackSeq) + 1;
       if (differentMatch) this.koTick = null;
+      this.effectTick = targetTick;
+      this.emittedInputs.clear();
+      this.emittedLocks.clear();
     }
+    this.effectTick = Math.max(this.effectTick, frame.tick);
     this.frame = frame;
     this.inputs = this.inputs.filter((f) => f.seq > frame.ackSeq);
     if (!frame.self?.alive) this.clear();
@@ -38,15 +49,18 @@ export class Prediction {
     return true;
   }
 
-  queue(tick: number, input: Input) {
-    if (!this.alive || !this.frame) return;
-    if (tick <= this.frame.tick || tick > this.frame.tick + MAX_PREDICTION_TICKS) return;
+  queue(tick: number, input: Input): PredictedEffects[] {
+    if (!this.alive || !this.frame) return [];
+    if (tick <= this.frame.tick || tick > this.frame.tick + MAX_PREDICTION_TICKS) return [];
     // A speculative top-out must not show KO, resurrect, or keep issuing drops.
     // Neutral frames still reach the authority while its result is pending.
     const frame = { tick, seq: this.nextSeq++, input: this.predictedDead ? {} : input };
     this.inputs.push(frame);
     this.outbound.push(frame);
-    this.predict(tick);
+    const effects: PredictedEffects[] = [];
+    this.predict(tick, effects);
+    this.effectTick = Math.max(this.effectTick, tick);
+    return effects;
   }
 
   confirmKO(tick: number) {
@@ -55,7 +69,7 @@ export class Prediction {
     if (this.state) this.state = { ...this.state, alive: false, active: null };
   }
 
-  private predict(targetTick: number) {
+  private predict(targetTick: number, effects?: PredictedEffects[]) {
     const frame = this.frame;
     if (!frame?.self) {
       this.state = null;
@@ -86,7 +100,26 @@ export class Prediction {
       const next = scheduled[index]?.tick <= tick ? scheduled[index++] : undefined;
       const input = next?.input ?? held;
       if (next) held = { left: input.left, right: input.right, soft: input.soft };
-      const result = step(state, input, rules).state;
+      const output = step(state, input, rules),
+        result = output.state;
+      if (effects && tick > this.effectTick && output.events.length) {
+        const seen = next ? (this.emittedInputs.get(next.seq) ?? new Set<GameEvent['type']>()) : null;
+        const events = output.events.filter((event) => {
+          if (event.type === 'lock') {
+            if (this.emittedLocks.has(result.stats.placements)) return false;
+            this.emittedLocks.add(result.stats.placements);
+          }
+          if (seen && ['move', 'rotate', 'hold', 'hardDrop', 'softDrop'].includes(event.type)) {
+            if (seen.has(event.type)) return false;
+            seen.add(event.type);
+          }
+          return true;
+        });
+        if (next && seen) this.emittedInputs.set(next.seq, seen);
+        if (this.emittedInputs.size > 256) this.emittedInputs.delete(this.emittedInputs.keys().next().value!);
+        if (this.emittedLocks.size > 256) this.emittedLocks.delete(this.emittedLocks.values().next().value!);
+        if (events.length) effects.push({ tick, events });
+      }
       if (!result.alive) {
         this.predictedDead = true;
         break;

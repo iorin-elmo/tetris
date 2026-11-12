@@ -18,7 +18,7 @@ import { botInput, createBot, type BotMemory } from '../../../../packages/bot/sr
 import { PROJECT_DEFAULT, type Rules } from '../../../../packages/rulesets/src/index';
 import { Controller } from '../input/controller';
 import { saveBest, type Preferences } from '../settings/store';
-import { sound } from './audio';
+import { GameAudio } from './game-audio';
 import type { ClearFeedback } from './feedback';
 export type SoloMode = 'marathon' | 'sprint' | 'cpu';
 export interface Standing {
@@ -58,8 +58,10 @@ export function useLocalGame(controller: Controller, prefs: Preferences) {
     battleRng = useRef(1),
     packetNumber = useRef(0);
   const battleTick = useRef(0);
+  const audio = useRef(new GameAudio());
   const start = (mode: SoloMode, seed?: number) => {
     controller.reset();
+    audio.current = new GameAudio();
     const r = { ...PROJECT_DEFAULT, dasMs: preferences.current.dasMs, arrMs: preferences.current.arrMs };
     const actualSeed = seed ?? crypto.getRandomValues(new Uint32Array(1))[0];
     bots.current = {};
@@ -135,6 +137,7 @@ export function useLocalGame(controller: Controller, prefs: Preferences) {
                 }
               : v.rules;
           const next = step(v.state, input.input, rules);
+          audio.current.operations(next.state.tick, next.events, preferences.current.volume);
           v.state = next.state;
           if (v.mode === 'cpu') {
             const aliveTargets = v.opponents.filter((p) => p.state.alive);
@@ -215,15 +218,14 @@ export function useLocalGame(controller: Controller, prefs: Preferences) {
                   }))
                   .sort((a, b) => a.place - b.place),
               };
-              sound('end', preferences.current.volume);
+              audio.current.end(preferences.current.volume);
             }
           }
           for (const e of next.events) {
             if (e.type === 'lock') {
               if (e.lines || e.spin !== 'none') v.feedback = { event: e, tick: v.state.tick };
-              sound(e.lines ? 'clear' : 'lock', preferences.current.volume);
+              audio.current.clear(v.state.tick, e, preferences.current.volume);
             }
-            if (e.type === 'hold') sound('hold', preferences.current.volume);
           }
           const complete =
             v.mode === 'sprint'
@@ -246,7 +248,7 @@ export function useLocalGame(controller: Controller, prefs: Preferences) {
                 lines: stats.linesCleared,
                 date: new Date().toISOString(),
               });
-            sound('end', preferences.current.volume);
+            audio.current.end(preferences.current.volume);
             break;
           }
         }

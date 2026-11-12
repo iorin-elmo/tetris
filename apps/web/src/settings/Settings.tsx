@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { actionNames, actionLabels, type Preferences, type Action } from './store';
+import { previewAudio } from '../game/audio';
 const keyName = (key: string) => key.replace('Key', '').replace('Arrow', '').replace('Digit', '');
 export function Settings({
   prefs,
@@ -192,6 +193,13 @@ export function Settings({
               </select>
             </label>
             {number('volume', `効果音 (${Math.round(prefs.volume * 100)}%)`, 0, 1, 0.05)}
+            <button
+              className="button secondary"
+              disabled={prefs.volume === 0}
+              onClick={() => void previewAudio(prefs.volume)}
+            >
+              効果音を確認
+            </button>
             <label>
               <input
                 type="checkbox"

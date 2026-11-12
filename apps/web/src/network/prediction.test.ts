@@ -128,3 +128,35 @@ it('does not consume a sequence number for stale or excessively future input tic
 it('keeps pending schedules private to their owner', () => {
   expect(publicState(createGame(1))).not.toHaveProperty('pendingInputs');
 });
+it('emits live effects once and does not replay a retimed input after a snapshot', () => {
+  const p = new Prediction(),
+    initial = snapshot();
+  p.reconcile(initial, 0, true);
+  expect(
+    p
+      .queue(1, { cw: true })
+      .flatMap((e) => e.events)
+      .filter((e) => e.type === 'rotate'),
+  ).toHaveLength(1);
+  const state = simulate(initial.self!, 6, {});
+  p.reconcile(
+    { ...snapshot(state), receivedSeq: 0, pendingInputs: [{ tick: 7, seq: 0, input: { cw: true } }] },
+    6,
+  );
+  expect(
+    p
+      .queue(7, {})
+      .flatMap((e) => e.events)
+      .filter((e) => e.type === 'rotate'),
+  ).toHaveLength(0);
+  p.reconcile(
+    { ...snapshot(state), receivedSeq: 0, pendingInputs: [{ tick: 7, seq: 0, input: { cw: true } }] },
+    7,
+  );
+  expect(
+    p
+      .queue(8, {})
+      .flatMap((e) => e.events)
+      .filter((e) => e.type === 'rotate'),
+  ).toHaveLength(0);
+});

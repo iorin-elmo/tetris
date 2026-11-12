@@ -12,7 +12,7 @@ import type { Rules } from '../../../../packages/rulesets/src/index';
 import type { Controller } from '../input/controller';
 import type { Preferences } from '../settings/store';
 import type { GameResult } from '../game/useLocalGame';
-import { sound } from '../game/audio';
+import { GameAudio } from '../game/game-audio';
 import type { ClearFeedback } from '../game/feedback';
 import { Prediction, MAX_PREDICTION_TICKS } from './prediction';
 interface OnlineGame {
@@ -72,6 +72,7 @@ export function useOnline(controller: Controller, prefs: Preferences) {
       >(),
     );
   const lifecycleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const audio = useRef({ matchId: '', player: new GameAudio() });
   const prediction = useRef(new Prediction()),
     recovering = useRef<string | null>(null),
     recoveryTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
@@ -122,6 +123,8 @@ export function useOnline(controller: Controller, prefs: Preferences) {
     const watched = frame.players.find((p) => p.state.alive) ?? frame.players[0];
     if (!state && watched) state = asGame(watched, frame.rules);
     if (!state) return;
+    if (audio.current.matchId !== frame.matchId)
+      audio.current = { matchId: frame.matchId, player: new GameAudio() };
     model.current.game = {
       matchId: frame.matchId,
       state,
@@ -280,7 +283,7 @@ export function useOnline(controller: Controller, prefs: Preferences) {
           const e = m.payload;
           if (e.lines || e.spin !== 'none')
             game.feedback = { event: e as unknown as LockEvent, tick: m.tick };
-          sound(Number(e.lines) > 0 ? 'clear' : 'lock', preferences.current.volume);
+          audio.current.player.clear(m.tick, e as unknown as LockEvent, preferences.current.volume);
         }
       } else if (m.type === 'match.end') {
         const game = model.current.game;
@@ -297,7 +300,7 @@ export function useOnline(controller: Controller, prefs: Preferences) {
           };
           prediction.current.clear();
           clearRecovery();
-          sound('end', preferences.current.volume);
+          audio.current.player.end(preferences.current.volume);
         }
       } else if (m.type === 'pong') {
         const now = Date.now();
@@ -396,7 +399,12 @@ export function useOnline(controller: Controller, prefs: Preferences) {
           }
           if (!game.spectator && prediction.current.alive && !recovering.current) {
             const input = game.menu ? {} : read.input;
-            prediction.current.queue(timelineTick.current + game.rules.inputDelayTicks, input);
+            const effects = prediction.current.queue(
+              timelineTick.current + game.rules.inputDelayTicks,
+              input,
+            );
+            for (const effect of effects)
+              audio.current.player.operations(effect.tick, effect.events, preferences.current.volume);
             if (prediction.current.state) game.state = prediction.current.state;
             if (prediction.current.outbound.length >= 3 || input.hard || input.hold || input.cw || input.ccw)
               flush();
