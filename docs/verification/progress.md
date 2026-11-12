@@ -125,3 +125,4 @@ Phase 6の公開WSSによる基本受け入れは完了。長時間運用時の�
 - 設定の「画面・音」で消音と音量変更、操作音の試聴に対応。
 - 型検査・本番ビルド・Vitest 80件・Chromium E2E 16件が成功。実ブラウザで移動／回転／HOLD／ドロップの再生、壁での無音、消音・試聴、オンラインT-SPIN DOUBLE＋REN＋B2Bと重複通知時の単発再生を確認。
 - OfflineAudioContextで実際に波形をレンダリングし、無音でないこと・有限のサンプル値・ピークが1未満・減衰後の無音・効果音ごとの差・RENに応じた音高上昇を確認。
+- [GitHub CI](https://github.com/iorin-elmo/tetris/actions/runs/43326764841) と [Pages公開](https://github.com/iorin-elmo/tetris/actions/runs/43326764930) が成功。公開Pagesのソロと、ソロを経由しない新規オンライン接続で、移動・回転・HOLD・ハードドロップの再生と固定音の重複なしを確認。JavaScript例外なし。ラズパイの既存稼働版サーバーとの互換性も確認済み。
