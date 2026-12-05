@@ -379,7 +379,7 @@ export function useOnline(controller: Controller, prefs: Preferences) {
           (prediction.current.frame?.tick ?? wall) + MAX_PREDICTION_TICKS - game.selfRules.inputDelayTicks;
         for (let n = 0; timelineTick.current < Math.min(wall, limit) && n < 6; n++) {
           timelineTick.current++;
-          const read = controller.poll();
+          const read = controller.poll(game.menu);
           if (read.menu) {
             game.menu = !game.menu;
             controller.reset();

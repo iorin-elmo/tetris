@@ -1,7 +1,17 @@
-import { useEffect, useState } from 'react';
-import { actionNames, actionLabels, type Preferences, type Action } from './store';
+import { useEffect, useRef, useState } from 'react';
+import {
+  actionNames,
+  actionLabels,
+  gamepadMenuLabels,
+  type Preferences,
+  type Action,
+  type GamepadMenuAction,
+} from './store';
+import { gamepadCodes } from '../input/gamepadCodes';
 import { previewAudio } from '../game/audio';
 const keyName = (key: string) => key.replace('Key', '').replace('Arrow', '').replace('Digit', '');
+type Capture =
+  { profile: 'keyboard' | 'gamepad'; action: Action } | { profile: 'gamepadMenu'; action: GamepadMenuAction };
 export function Settings({
   prefs,
   onChange,
@@ -12,18 +22,26 @@ export function Settings({
   onClose: () => void;
 }) {
   const [tab, setTab] = useState('input'),
-    [capture, setCapture] = useState<{ profile: 'keyboard' | 'gamepad'; action: Action } | null>(null),
+    [capture, setCapture] = useState<Capture | null>(null),
     [pads, setPads] = useState<(Gamepad | null)[]>([]),
     [warning, setWarning] = useState('');
+  const ignoredInputs = useRef<Set<string>>(new Set());
+  const listen = (binding: Capture) => {
+    const pad = navigator.getGamepads?.()[prefs.gamepadIndex];
+    ignoredInputs.current = new Set(gamepadCodes(pad, prefs.deadzone));
+    setWarning('');
+    setCapture(binding);
+  };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!capture || capture.profile !== 'keyboard') return;
+      if (!capture || (capture.profile !== 'keyboard' && e.code !== 'Escape')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.code === 'Escape') {
         setCapture(null);
         return;
       }
+      if (capture.profile !== 'keyboard') return;
       onChange({ ...prefs, keyboard: { ...prefs.keyboard, [capture.action]: e.code } });
       setCapture(null);
       setWarning(
@@ -39,16 +57,24 @@ export function Settings({
     const timer = setInterval(() => {
       const list = Array.from(navigator.getGamepads?.() || []);
       setPads(list);
-      if (capture?.profile === 'gamepad') {
+      if (capture && capture.profile !== 'keyboard') {
         const pad = list[prefs.gamepadIndex];
-        if (!pad) return;
-        const b = pad.buttons.findIndex((b) => b.pressed),
-          axis = pad.axes.findIndex((v) => Math.abs(v) > 0.65);
-        const code = b >= 0 ? `b${b}` : axis >= 0 ? `axis${axis}${pad.axes[axis] > 0 ? '+' : '-'}` : null;
-        if (code) {
+        const held = gamepadCodes(pad, prefs.deadzone);
+        for (const code of ignoredInputs.current)
+          if (!held.includes(code)) ignoredInputs.current.delete(code);
+        const code = gamepadCodes(pad, Math.max(0.65, prefs.deadzone)).find(
+          (input) => !ignoredInputs.current.has(input),
+        );
+        if (!code) return;
+        if (capture.profile === 'gamepadMenu') {
+          const other = capture.action === 'confirm' ? 'back' : 'confirm';
+          const gamepadMenu = { ...prefs.gamepadMenu, [capture.action]: code };
+          if (code === prefs.gamepadMenu[other]) gamepadMenu[other] = prefs.gamepadMenu[capture.action];
+          onChange({ ...prefs, gamepadMenu });
+        } else {
           onChange({ ...prefs, gamepad: { ...prefs.gamepad, [capture.action]: code } });
-          setCapture(null);
         }
+        setCapture(null);
       }
     }, 100);
     return () => clearInterval(timer);
@@ -106,9 +132,7 @@ export function Settings({
         </div>
         {tab === 'input' && (
           <>
-            <p>
-              変更は自動保存され、次のゲームから反映されます。オンラインでは部屋の入力制限が優先されます。
-            </p>
+            <p>変更は自動保存されます。オンライン対戦では部屋の入力制限が優先されます。</p>
             <div className="form-columns">
               {number('dasMs', 'DAS (ms)', 0, 500)}
               {number('arrMs', 'ARR (ms)', 0, 200)}
@@ -150,7 +174,7 @@ export function Settings({
                     <button
                       key={profile}
                       className={`binding-button ${capture?.profile === profile && capture.action === action ? 'listening' : ''}`}
-                      onClick={() => setCapture({ profile, action })}
+                      onClick={() => listen({ profile, action })}
                     >
                       {capture?.profile === profile && capture.action === action
                         ? '入力待ち…'
@@ -159,9 +183,29 @@ export function Settings({
                   ))}
                 </div>
               ))}
+              {(['confirm', 'back'] as const).map((action) => {
+                const label = gamepadMenuLabels[action];
+                const listening = capture?.profile === 'gamepadMenu' && capture.action === action;
+                return (
+                  <div className="binding-row" key={action}>
+                    <span>{label}</span>
+                    <span aria-hidden="true">—</span>
+                    <button
+                      className={`binding-button${listening ? ' listening' : ''}`}
+                      aria-label={`ゲームパッドの${label}：${listening ? '入力待ち' : prefs.gamepadMenu[action]}`}
+                      onClick={() => listen({ profile: 'gamepadMenu', action })}
+                    >
+                      {listening ? '入力待ち…' : prefs.gamepadMenu[action]}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
             {warning && <p className="notice">{warning}</p>}
-            <p className="muted">スティックも割当できます。キーボードの割当待ちは Escape で中止。</p>
+            <p className="muted">
+              決定・戻るはゲーム中の割当とは別です。同じ入力を選ぶと入れ替わります。スティックも割当でき、入力待ちは
+              Escape で中止できます。
+            </p>
           </>
         )}
         {tab === 'display' && (
