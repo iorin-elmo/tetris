@@ -30,7 +30,7 @@ export function App() {
     if (online.view.room) setOnlineOpen(false);
   }, [online.view.room?.code]);
   useGamepadNavigation(
-    prefs,
+    controller,
     settings || onlineOpen || !!local.view?.paused || !!game?.menu || (!local.view && !game),
     () => {
       if (settings) setSettings(false);

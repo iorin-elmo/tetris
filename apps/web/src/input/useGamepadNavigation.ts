@@ -1,22 +1,23 @@
 import { useEffect, useRef } from 'react';
-import type { Preferences } from '../settings/store';
+import type { Controller } from './controller';
 import { gamepadCodes } from './gamepadCodes';
 
 export function useGamepadNavigation(
-  prefs: Preferences,
+  controller: Controller,
   enabled: boolean,
   onMenu: () => void,
   allowStart = true,
 ) {
-  const settings = useRef({ prefs, enabled, onMenu, allowStart });
-  settings.current = { prefs, enabled, onMenu, allowStart };
+  const settings = useRef({ enabled, onMenu, allowStart });
+  settings.current = { enabled, onMenu, allowStart };
   useEffect(() => {
     let raf = 0,
       previous = new Set<string>(),
       previousDirection = 0,
       lastMove = 0;
     const frame = (now: number) => {
-      const { prefs, enabled, onMenu, allowStart } = settings.current;
+      const { enabled, onMenu, allowStart } = settings.current;
+      const prefs = controller.prefs;
       const pad = navigator.getGamepads?.()[prefs.gamepadIndex];
       const held = new Set(gamepadCodes(pad, prefs.deadzone));
       const { confirm, back } = prefs.gamepadMenu;
@@ -37,6 +38,7 @@ export function useGamepadNavigation(
           ) ?? [],
         ).filter((el) => el.getClientRects().length > 0);
         if (edge(back) || (allowStart && confirm !== 'b9' && back !== 'b9' && edge('b9'))) {
+          controller.consumeMenuPress(edge(back) ? back : 'b9');
           onMenu();
         } else {
           if (direction && (direction !== previousDirection || now - lastMove > 220)) {
@@ -52,6 +54,7 @@ export function useGamepadNavigation(
           }
           const active = document.activeElement as HTMLElement;
           if (edge(confirm)) {
+            controller.consumeMenuPress(confirm);
             if (
               focusables.includes(active) &&
               (active instanceof HTMLButtonElement ||
@@ -78,5 +81,5 @@ export function useGamepadNavigation(
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [controller]);
 }

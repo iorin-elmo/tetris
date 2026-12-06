@@ -114,13 +114,36 @@ test('play and menu can share Start as the pause and back button', async ({ page
       JSON.stringify({ gamepadMenu: { confirm: 'b0', back: 'b9' } }),
     ),
   );
+  await page.addInitScript(() => {
+    // Deliver the next press on a display frame between two 60 Hz game ticks.
+    const raf = window.requestAnimationFrame.bind(window);
+    let last = 0;
+    let heldFrame = -1;
+    window.requestAnimationFrame = (callback) =>
+      raf((now) => {
+        if (document.documentElement.hasAttribute('data-press-start')) {
+          document.documentElement.removeAttribute('data-press-start');
+          (window as unknown as { testPad: TestPad }).testPad.buttons[9].pressed = true;
+          heldFrame = now;
+        }
+        if (now !== heldFrame) last = now;
+        callback(last);
+      });
+  });
   await page.goto('/');
   await page.getByRole('button', { name: /40 LINES タイムアタック/ }).click();
   await press(page, 9);
   const paused = page.getByRole('heading', { name: 'PAUSED' });
   await expect(paused).toBeVisible();
-  await press(page, 9);
+  await page.evaluate(() => document.documentElement.setAttribute('data-press-start', ''));
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      }),
+  );
   await expect(paused).not.toBeVisible();
+  await setButton(page, 9, false);
 });
 
 test('an assigned stick direction runs only the menu action', async ({ page }) => {

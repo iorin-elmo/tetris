@@ -44,6 +44,11 @@ export class Controller {
       document.removeEventListener('visibilitychange', this.reset);
     };
   }
+  consumeMenuPress(code: string) {
+    // Navigation can close the overlay between simulation ticks. Keep a
+    // shared pause button held until poll observes its physical release.
+    if (code === this.prefs.gamepad.pause) this.previous.add('pause');
+  }
   poll(menuOpen = false): { input: Input; menu: boolean; target: number } {
     const pads = navigator.getGamepads?.() || [];
     const pad = pads[this.prefs.gamepadIndex];
