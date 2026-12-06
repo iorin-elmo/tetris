@@ -24,6 +24,16 @@ export const actionLabels: Record<Action, string> = {
   targetNext: '次のターゲット',
   pause: 'メニュー',
 };
+export const gamepadMenuLabels = { confirm: '決定', back: '戻る' } as const;
+export type GamepadMenuAction = keyof typeof gamepadMenuLabels;
+const gamepadMenuCode = z
+  .string()
+  .max(40)
+  .regex(/^(b\d+|axis\d+[+-])$/);
+const gamepadMenuProfile = z.object({
+  confirm: gamepadMenuCode.catch('b0').default('b0'),
+  back: gamepadMenuCode.catch('b1').default('b1'),
+});
 const profile = z.record(z.enum(actionNames), z.string().max(40));
 export const settingsSchema = z.object({
   keyboard: profile.default({
@@ -50,6 +60,7 @@ export const settingsSchema = z.object({
     targetNext: 'b7',
     pause: 'b9',
   }),
+  gamepadMenu: gamepadMenuProfile.catch({ confirm: 'b0', back: 'b1' }).default({ confirm: 'b0', back: 'b1' }),
   dasMs: z.number().min(0).max(500).default(150),
   arrMs: z.number().min(0).max(200).default(30),
   deadzone: z.number().min(0.1).max(0.9).default(0.35),

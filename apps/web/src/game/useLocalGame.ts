@@ -119,7 +119,7 @@ export function useLocalGame(controller: Controller, prefs: Preferences) {
       if (v && !v.result) {
         while (accumulator >= 1000 / 60) {
           accumulator -= 1000 / 60;
-          const input = controller.poll();
+          const input = controller.poll(v.paused);
           if (input.menu) {
             v.paused = !v.paused;
             controller.reset();

@@ -30,7 +30,7 @@ export class Prediction {
     this.outbound = [];
   }
 
-  reconcile(frame: MatchFrame, targetTick: number, reset = false): boolean {
+  reconcile(frame: MatchFrame, targetTick: number, reset = false, effects?: PredictedEffects[]): boolean {
     const differentMatch = this.frame?.matchId !== frame.matchId;
     if (!differentMatch && !reset && this.frame && frame.tick < this.frame.tick) return false;
     if (differentMatch || reset) {
@@ -40,6 +40,19 @@ export class Prediction {
       this.effectTick = targetTick;
       this.emittedInputs.clear();
       this.emittedLocks.clear();
+    }
+    // A snapshot may acknowledge an input between display frames. Recover
+    // its operation from the old schedule before replacing that state.
+    if (
+      !reset &&
+      !differentMatch &&
+      effects &&
+      this.frame &&
+      frame.ackSeq > this.frame.ackSeq &&
+      frame.tick > this.effectTick &&
+      frame.tick - this.frame.tick <= MAX_PREDICTION_TICKS
+    ) {
+      this.predict(frame.tick, effects, frame.ackSeq);
     }
     this.effectTick = Math.max(this.effectTick, frame.tick);
     this.frame = frame;
@@ -69,7 +82,7 @@ export class Prediction {
     if (this.state) this.state = { ...this.state, alive: false, active: null };
   }
 
-  private predict(targetTick: number, effects?: PredictedEffects[]) {
+  private predict(targetTick: number, effects?: PredictedEffects[], acknowledgedThrough?: number) {
     const frame = this.frame;
     if (!frame?.self) {
       this.state = null;
@@ -102,7 +115,12 @@ export class Prediction {
       if (next) held = { left: input.left, right: input.right, soft: input.soft };
       const output = step(state, input, rules),
         result = output.state;
-      if (effects && tick > this.effectTick && output.events.length) {
+      if (
+        effects &&
+        tick > this.effectTick &&
+        output.events.length &&
+        (acknowledgedThrough === undefined || (next && next.seq <= acknowledgedThrough))
+      ) {
         const seen = next ? (this.emittedInputs.get(next.seq) ?? new Set<GameEvent['type']>()) : null;
         const events = output.events.filter((event) => {
           if (event.type === 'lock') {

@@ -1,4 +1,5 @@
 import { type Input } from '../../../../packages/engine/src/index';
+import { gamepadCodes } from './gamepadCodes';
 import { actionNames, type Action, type Preferences } from '../settings/store';
 const continuous: Action[] = ['left', 'right', 'soft'];
 export class Controller {
@@ -43,21 +44,25 @@ export class Controller {
       document.removeEventListener('visibilitychange', this.reset);
     };
   }
-  poll(): { input: Input; menu: boolean; target: number } {
+  consumeMenuPress(code: string) {
+    // Navigation can close the overlay between simulation ticks. Keep a
+    // shared pause button held until poll observes its physical release.
+    if (code === this.prefs.gamepad.pause) this.previous.add('pause');
+  }
+  poll(menuOpen = false): { input: Input; menu: boolean; target: number } {
     const pads = navigator.getGamepads?.() || [];
     const pad = pads[this.prefs.gamepadIndex];
     const held = new Set<Action>();
     this.padButtons = [];
     if (pad?.connected) {
       this.padName = pad.id;
-      pad.buttons.forEach((b, i) => {
-        if (b.pressed) this.padButtons.push(`b${i}`);
-      });
-      pad.axes.forEach((value, i) => {
-        if (Math.abs(value) > this.prefs.deadzone) this.padButtons.push(`axis${i}${value > 0 ? '+' : '-'}`);
-      });
-      if (!this.blocked)
-        for (const a of actionNames) if (this.padButtons.includes(this.prefs.gamepad[a])) held.add(a);
+      this.padButtons = gamepadCodes(pad, this.prefs.deadzone);
+      if (!this.blocked) {
+        for (const a of actionNames) {
+          const code = this.prefs.gamepad[a];
+          if (this.padButtons.includes(code)) held.add(a);
+        }
+      }
       // Default horizontal/vertical stick navigation supplements the default D-pad profile.
       if (!this.blocked && this.prefs.gamepad.left === 'b14' && (pad.axes[0] ?? 0) < -this.prefs.deadzone)
         held.add('left');
@@ -66,7 +71,12 @@ export class Controller {
       if (!this.blocked && this.prefs.gamepad.soft === 'b13' && (pad.axes[1] ?? 0) > this.prefs.deadzone)
         held.add('soft');
     } else this.padName = 'ゲームパッド未接続';
-    for (const a of held) if (!continuous.includes(a) && !this.previous.has(a)) this.edges.add(a);
+    const { confirm, back } = this.prefs.gamepadMenu;
+    const navOwnsPause =
+      menuOpen && (this.prefs.gamepad.pause === confirm || this.prefs.gamepad.pause === back);
+    for (const a of held)
+      if (!continuous.includes(a) && !this.previous.has(a) && !(a === 'pause' && navOwnsPause))
+        this.edges.add(a);
     this.previous = held;
     const input: Input = {};
     if (!this.blocked)

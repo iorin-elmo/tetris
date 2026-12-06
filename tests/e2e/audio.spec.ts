@@ -106,6 +106,7 @@ test('online-only play unlocks audio and confirmed T-spin/REN/B2B are not double
     await guest.getByRole('button', { name: /コードで参加する/ }).click();
     await expect(page.locator('.member-row')).toHaveCount(2);
     await page.getByRole('button', { name: /対戦をはじめる/ }).click();
+    await expect.poll(() => !!app.service.rooms.get(code)?.match).toBe(true);
     const match = app.service.rooms.get(code)!.match!,
       player = match.players[0];
     player.rules.lockDelayTicks = 600;
@@ -121,6 +122,7 @@ test('online-only play unlocks audio and confirmed T-spin/REN/B2B are not double
     await expect(page.locator('.field')).toBeVisible({ timeout: 10000 });
     expect(await starts(page)).toBe(0);
     await page.keyboard.press('KeyX');
+    await expect.poll(() => player.state.active?.rotation).toBe(0);
     await expect.poll(() => starts(page)).toBe(2);
     await page.keyboard.press('ArrowUp');
     await expect(page.locator('.clear-spin')).toHaveText('T-SPIN');
