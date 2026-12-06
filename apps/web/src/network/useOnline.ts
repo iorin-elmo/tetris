@@ -14,7 +14,7 @@ import type { Preferences } from '../settings/store';
 import type { GameResult } from '../game/useLocalGame';
 import { GameAudio } from '../game/game-audio';
 import type { ClearFeedback } from '../game/feedback';
-import { Prediction, MAX_PREDICTION_TICKS } from './prediction';
+import { Prediction, MAX_PREDICTION_TICKS, type PredictedEffects } from './prediction';
 interface OnlineGame {
   matchId: string;
   state: GameState;
@@ -102,6 +102,10 @@ export function useOnline(controller: Controller, prefs: Preferences) {
         }, 10000);
       pendingRequests.current.set(id, { resolve, reject, timer });
     });
+  const playOperations = (effects: PredictedEffects[]) => {
+    for (const effect of effects)
+      audio.current.player.operations(effect.tick, effect.events, preferences.current.volume);
+  };
   const reconcile = (frame: MatchFrame, initial = false) => {
     const self = frame.self,
       existing = model.current.game,
@@ -116,7 +120,9 @@ export function useOnline(controller: Controller, prefs: Preferences) {
     const target = reset
       ? Math.max(frame.tick, Math.min(wall, frame.tick + MAX_PREDICTION_TICKS - delay))
       : Math.max(frame.tick, timelineTick.current);
-    if (!prediction.current.reconcile(frame, target + delay, reset)) return;
+    const effects: PredictedEffects[] = [];
+    if (!prediction.current.reconcile(frame, target + delay, reset, effects)) return;
+    playOperations(effects);
     timelineTick.current = target;
     restart.current = false;
     let state = prediction.current.state;
@@ -403,8 +409,7 @@ export function useOnline(controller: Controller, prefs: Preferences) {
               timelineTick.current + game.rules.inputDelayTicks,
               input,
             );
-            for (const effect of effects)
-              audio.current.player.operations(effect.tick, effect.events, preferences.current.volume);
+            playOperations(effects);
             if (prediction.current.state) game.state = prediction.current.state;
             if (prediction.current.outbound.length >= 3 || input.hard || input.hold || input.cw || input.ccw)
               flush();

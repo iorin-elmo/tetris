@@ -8,7 +8,7 @@ import {
 } from '../../../../packages/engine/src/index';
 import { PROJECT_DEFAULT as rules } from '../../../../packages/rulesets/src/index';
 import { publicState, type MatchFrame } from '../../../../packages/protocol/src/index';
-import { Prediction } from './prediction';
+import { Prediction, type PredictedEffects } from './prediction';
 
 const snapshot = (state = createGame(1)): MatchFrame => ({
   matchId: 'm',
@@ -159,4 +159,32 @@ it('emits live effects once and does not replay a retimed input after a snapshot
       .flatMap((e) => e.events)
       .filter((e) => e.type === 'rotate'),
   ).toHaveLength(0);
+});
+
+it.each([
+  ['rotate', { cw: true }],
+  ['hardDrop', { hard: true }],
+] as const)('emits a deferred %s once when its acknowledgement overtakes the next render', (type, input) => {
+  const prediction = new Prediction();
+  const initial = snapshot();
+  prediction.reconcile(initial, 0, true);
+  prediction.queue(1, {});
+  const state = simulate(initial.self!, 5, {});
+  prediction.reconcile(
+    {
+      ...snapshot(state),
+      receivedSeq: 0,
+      pendingInputs: [{ seq: 0, tick: 8, input: {} }],
+    },
+    7,
+  );
+  // The previous input owns tick 8. This operation will run at tick 9.
+  const effects: PredictedEffects[] = prediction.queue(8, input);
+  expect(effects).toEqual([]);
+  const after = simulate(state, 9, { 9: input });
+  const ack = { ...snapshot(after), receivedSeq: 1, ackSeq: 1 };
+  prediction.reconcile(ack, 9, false, effects);
+  prediction.reconcile(ack, 9, false, effects);
+  effects.push(...prediction.queue(10, {}));
+  expect(effects.flatMap((e) => e.events).filter((e) => e.type === type)).toHaveLength(1);
 });
